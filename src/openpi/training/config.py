@@ -19,6 +19,8 @@ import openpi.models.pi0_fast as pi0_fast
 import openpi.models.tokenizer as _tokenizer
 import openpi.policies.aloha_policy as aloha_policy
 import openpi.policies.droid_policy as droid_policy
+import openpi.policies.flexiv_flip_policy as flexiv_flip_policy
+import openpi.policies.flexiv_peg_policy as flexiv_peg_policy
 import openpi.policies.libero_policy as libero_policy
 import openpi.shared.download as _download
 import openpi.shared.normalize as _normalize
@@ -463,6 +465,93 @@ class LeRobotDROIDDataConfig(DataConfigFactory):
 
 
 @dataclasses.dataclass(frozen=True)
+class LeRobotFlexivFlipDataConfig(DataConfigFactory):
+    """Transforms for the simulated single-arm Flexiv flip dataset."""
+
+    use_delta_joint_actions: bool = True
+    include_wrench: bool = True
+
+    @override
+    def create(self, assets_dirs: pathlib.Path, model_config: _model.BaseModelConfig) -> DataConfig:
+        repack_transform = _transforms.Group(
+            inputs=[
+                _transforms.RepackTransform(
+                    {
+                        "observation/image": "image",
+                        "observation/wrist_image": "wrist_image",
+                        "observation/state": "state",
+                        "actions": "actions",
+                        "prompt": "prompt",
+                    }
+                )
+            ]
+        )
+        data_transforms = _transforms.Group(
+            inputs=[
+                flexiv_flip_policy.FlexivFlipInputs(
+                    model_type=model_config.model_type,
+                    include_wrench=self.include_wrench,
+                )
+            ],
+            outputs=[flexiv_flip_policy.FlexivFlipOutputs()],
+        )
+        if self.use_delta_joint_actions:
+            joint_mask = _transforms.make_bool_mask(flexiv_flip_policy.ACTION_DIM)
+            data_transforms = data_transforms.push(
+                inputs=[_transforms.DeltaActions(joint_mask)],
+                outputs=[_transforms.AbsoluteActions(joint_mask)],
+            )
+
+        base_config = self.create_base_config(assets_dirs, model_config)
+        if not self.include_wrench and base_config.norm_stats is not None:
+            norm_stats = dict(base_config.norm_stats)
+            state_stats = norm_stats["state"]
+            norm_stats["state"] = _normalize.NormStats(
+                mean=state_stats.mean[: flexiv_flip_policy.ACTION_DIM],
+                std=state_stats.std[: flexiv_flip_policy.ACTION_DIM],
+                q01=None if state_stats.q01 is None else state_stats.q01[: flexiv_flip_policy.ACTION_DIM],
+                q99=None if state_stats.q99 is None else state_stats.q99[: flexiv_flip_policy.ACTION_DIM],
+            )
+            base_config = dataclasses.replace(base_config, norm_stats=norm_stats)
+
+        return dataclasses.replace(
+            base_config,
+            repack_transforms=repack_transform,
+            data_transforms=data_transforms,
+            model_transforms=ModelTransformFactory()(model_config),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
+class LeRobotFlexivPegDataConfig(DataConfigFactory):
+    """Shirun-compatible two-camera TCP axis-angle pose and gripper dataset."""
+
+    @override
+    def create(self, assets_dirs: pathlib.Path, model_config: _model.BaseModelConfig) -> DataConfig:
+        return dataclasses.replace(
+            self.create_base_config(assets_dirs, model_config),
+            repack_transforms=_transforms.Group(
+                inputs=[
+                    _transforms.RepackTransform(
+                        {
+                            "observation/global": "images.global",
+                            "observation/left_wrist": "images.left_wrist",
+                            "observation/state": "state",
+                            "actions": "actions",
+                            "prompt": "prompt",
+                        }
+                    )
+                ],
+            ),
+            data_transforms=_transforms.Group(
+                inputs=[flexiv_peg_policy.FlexivPegInputs(), flexiv_peg_policy.TCPPoseActions()],
+                outputs=[flexiv_peg_policy.TCPPoseActions(inverse=True), flexiv_peg_policy.FlexivPegOutputs()],
+            ),
+            model_transforms=ModelTransformFactory()(model_config),
+        )
+
+
+@dataclasses.dataclass(frozen=True)
 class TrainConfig:
     # Name of the config. Must be unique. Will be used to reference this config.
     name: tyro.conf.Suppress[str]
@@ -558,6 +647,51 @@ class TrainConfig:
 
 # Use `get_config` if you need to get a config by name in your code.
 _CONFIGS = [
+    TrainConfig(
+        name="pi05_lora_peg_in_hole_z_15hz",
+        exp_name="peg_in_hole_z_15hz_pi05_lora_v1",
+        checkpoint_base_dir="/mnt/work/shidong/results/openpi",
+        assets_base_dir="/home/shidong/code/openpi/assets",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_horizon=50,
+        ),
+        data=LeRobotFlexivPegDataConfig(
+            repo_id="shidong/peg_in_hole_z_15hz",
+            base_config=DataConfig(prompt_from_task=True),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader(
+            "/mnt/work/shidong/models/openpi/openpi-assets/checkpoints/pi05_base/params"
+        ),
+        freeze_filter=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_horizon=50,
+        ).get_freeze_filter(),
+        lr_schedule=_optimizer.CosineDecaySchedule(
+            warmup_steps=1_000,
+            peak_lr=2.5e-5,
+            decay_steps=30_000,
+            decay_lr=2.5e-6,
+        ),
+        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
+        ema_decay=None,
+        num_train_steps=50_000,
+        batch_size=16,
+        num_workers=4,
+        fsdp_devices=1,
+        save_interval=10_000,
+        keep_period=None,
+        seed=42,
+        policy_metadata={
+            "control_frequency_hz": 15,
+            "state": "tcp_xyz_axis_angle_and_gripper_state[7]",
+            "action": "next_frame_absolute_tcp_pose_and_gripper_command[7]",
+        },
+    ),
     #
     # Inference Aloha configs.
     #
@@ -760,6 +894,143 @@ _CONFIGS = [
         weight_loader=weight_loaders.CheckpointWeightLoader("gs://openpi-assets/checkpoints/pi05_base/params"),
         pytorch_weight_path="/path/to/your/pytorch_weight_path",
         num_train_steps=30_000,
+    ),
+    TrainConfig(
+        name="pi05_flexiv_flip_joint",
+        model=pi0_config.Pi0Config(pi05=True, action_dim=32, action_horizon=16),
+        data=LeRobotFlexivFlipDataConfig(
+            repo_id="shidong/flexiv_flip_pi05_joint_train",
+            assets=AssetsConfig(
+                assets_dir="/mnt/cfs/shidong/code/openpi/assets/pi05_flexiv_flip_joint",
+                asset_id="shidong/flexiv_flip_pi05_joint_train",
+            ),
+            base_config=DataConfig(prompt_from_task=True),
+            use_delta_joint_actions=True,
+        ),
+        batch_size=64,
+        num_workers=8,
+        lr_schedule=_optimizer.CosineDecaySchedule(
+            warmup_steps=1_000,
+            peak_lr=5e-5,
+            decay_steps=10_000,
+            decay_lr=1e-5,
+        ),
+        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
+        ema_decay=0.999,
+        weight_loader=weight_loaders.CheckpointWeightLoader(
+            "/mnt/cfs/mingyu/model/openpi/openpi-assets/checkpoints/pi05_base/params"
+        ),
+        num_train_steps=10_000,
+        save_interval=500,
+        keep_period=2_000,
+        policy_metadata={
+            "control_frequency_hz": 20,
+            "state": "joint_position_rad[7] + tcp_wrench[6]",
+            "action": "absolute_joint_position_command_rad[7]",
+        },
+    ),
+    TrainConfig(
+        name="pi05_flexiv_flip_sim_wrench_joint_lora",
+        project_name="openpi",
+        checkpoint_base_dir="/data/shidong/logs/openpi",
+        exp_name="pi05_flexiv_flip_sim_wrench_joint_lora_v1",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            action_dim=32,
+            action_horizon=16,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+        ),
+        data=LeRobotFlexivFlipDataConfig(
+            repo_id="shidong/flexiv_flip_pi05_joint_train",
+            assets=AssetsConfig(
+                assets_dir="/mnt/cfs/shidong/code/openpi/assets/pi05_flexiv_flip_joint",
+                asset_id="shidong/flexiv_flip_pi05_joint_train",
+            ),
+            base_config=DataConfig(prompt_from_task=True),
+            use_delta_joint_actions=True,
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader(
+            "/mnt/cfs/mingyu/model/openpi/openpi-assets/checkpoints/pi05_base/params"
+        ),
+        lr_schedule=_optimizer.CosineDecaySchedule(
+            warmup_steps=1_000,
+            peak_lr=5e-5,
+            decay_steps=1_000_000,
+            decay_lr=5e-5,
+        ),
+        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
+        freeze_filter=pi0_config.Pi0Config(
+            pi05=True,
+            action_dim=32,
+            action_horizon=16,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+        ).get_freeze_filter(),
+        ema_decay=None,
+        batch_size=64,
+        num_workers=8,
+        num_train_steps=20_000,
+        save_interval=500,
+        keep_period=None,
+        policy_metadata={
+            "control_frequency_hz": 20,
+            "training_type": "sim",
+            "state": "joint_position_rad[7] + tcp_wrench[6]",
+            "action": "absolute_joint_position_command_rad[7]",
+        },
+    ),
+    TrainConfig(
+        name="pi05_flexiv_flip_sim_q_only_joint_lora",
+        project_name="openpi",
+        checkpoint_base_dir="/data/shidong/logs/openpi",
+        exp_name="pi05_flexiv_flip_sim_q_only_joint_lora_v1",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            action_dim=32,
+            action_horizon=16,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+        ),
+        data=LeRobotFlexivFlipDataConfig(
+            repo_id="shidong/flexiv_flip_pi05_joint_train",
+            assets=AssetsConfig(
+                assets_dir="/mnt/cfs/shidong/code/openpi/assets/pi05_flexiv_flip_joint",
+                asset_id="shidong/flexiv_flip_pi05_joint_train",
+            ),
+            base_config=DataConfig(prompt_from_task=True),
+            use_delta_joint_actions=True,
+            include_wrench=False,
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader(
+            "/mnt/cfs/mingyu/model/openpi/openpi-assets/checkpoints/pi05_base/params"
+        ),
+        lr_schedule=_optimizer.CosineDecaySchedule(
+            warmup_steps=1_000,
+            peak_lr=5e-5,
+            decay_steps=1_000_000,
+            decay_lr=5e-5,
+        ),
+        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
+        freeze_filter=pi0_config.Pi0Config(
+            pi05=True,
+            action_dim=32,
+            action_horizon=16,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+        ).get_freeze_filter(),
+        ema_decay=None,
+        batch_size=64,
+        num_workers=8,
+        num_train_steps=20_000,
+        save_interval=500,
+        keep_period=None,
+        policy_metadata={
+            "control_frequency_hz": 20,
+            "training_type": "sim",
+            "state": "joint_position_rad[7]",
+            "action": "absolute_joint_position_command_rad[7]",
+        },
     ),
     #
     # Fine-tuning Aloha configs.

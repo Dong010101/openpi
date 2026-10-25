@@ -1,0 +1,14 @@
+name: pi
+channels:
+  - conda-forge
+  - defaults
+dependencies:
+  - python=3.11
+  - pip
+  - git-lfs
+  - pip:
+      # Keep the environment bootstrapper reproducible; model dependencies are
+      # installed by scripts/setup_pi_env.sh using pyproject.toml pins.
+      - uv==0.5.14
+      - hatchling==1.32.0
+      - editables==0.6

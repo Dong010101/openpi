@@ -1,4 +1,5 @@
 from collections.abc import Iterator, Sequence
+import inspect
 import logging
 import multiprocessing
 import os
@@ -137,12 +138,31 @@ def create_torch_dataset(
     if repo_id == "fake":
         return FakeDataset(model_config, num_samples=1024)
 
-    dataset_meta = lerobot_dataset.LeRobotDatasetMetadata(repo_id)
+    # LeRobot v2.x releases used both names for the local cache constant.
+    dataset_home = getattr(lerobot_dataset, "LEROBOT_HOME", None)
+    if dataset_home is None:
+        dataset_home = lerobot_dataset.HF_LEROBOT_HOME
+    dataset_root = dataset_home / repo_id
+    local_files_only = (dataset_root / "meta" / "info.json").is_file()
+    # Older v2.1 readers load existing roots directly, without this argument.
+    metadata_kwargs = {}
+    dataset_kwargs = {}
+    if "local_files_only" in inspect.signature(lerobot_dataset.LeRobotDatasetMetadata).parameters:
+        metadata_kwargs["local_files_only"] = local_files_only
+    if "local_files_only" in inspect.signature(lerobot_dataset.LeRobotDataset).parameters:
+        dataset_kwargs["local_files_only"] = local_files_only
+    dataset_meta = lerobot_dataset.LeRobotDatasetMetadata(
+        repo_id,
+        root=dataset_root,
+        **metadata_kwargs,
+    )
     dataset = lerobot_dataset.LeRobotDataset(
         data_config.repo_id,
+        root=dataset_root,
         delta_timestamps={
             key: [t / dataset_meta.fps for t in range(action_horizon)] for key in data_config.action_sequence_keys
         },
+        **dataset_kwargs,
     )
 
     if data_config.prompt_from_task:

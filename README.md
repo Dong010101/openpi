@@ -51,6 +51,20 @@ GIT_LFS_SKIP_SMUDGE=1 uv pip install -e .
 
 NOTE: `GIT_LFS_SKIP_SMUDGE=1` is needed to pull LeRobot as a dependency.
 
+### Conda environment (π₀.₅)
+
+For a named Conda environment that works with both the JAX and PyTorch π₀.₅
+implementations, run:
+
+```bash
+bash scripts/setup_pi_env.sh
+conda activate pi
+```
+
+The bootstrap environment is described in `environment.yml`; the π₀.₅ runtime
+versions are pinned in `pyproject.toml`. Set `PI_CONDA_ENV` to use a different
+Conda environment name.
+
 **Docker**: As an alternative to uv installation, we provide instructions for installing openpi using Docker. If you encounter issues with your system setup, consider using Docker to simplify installation. See [Docker Setup](docs/docker.md) for more details.
 
 
