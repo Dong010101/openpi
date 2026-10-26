@@ -647,6 +647,47 @@ class TrainConfig:
 
 # Use `get_config` if you need to get a config by name in your code.
 _CONFIGS = [
+    # Full-parameter Pi05 fine-tuning for the local peg-in-hole-z dataset.
+    # This follows Shirun's peg-in-hole-v2 full-train schedule while keeping
+    # the local dataset and Flexiv-specific preprocessing above.
+    TrainConfig(
+        name="pi05_full_peg_in_hole_z_15hz",
+        exp_name="peg_in_hole_z_15hz_pi05_full_v1",
+        checkpoint_base_dir="/mnt/work/shidong/results/openpi",
+        assets_base_dir="/home/shidong/code/openpi/assets",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            action_horizon=50,
+        ),
+        data=LeRobotFlexivPegDataConfig(
+            repo_id="shidong/peg_in_hole_z_15hz",
+            base_config=DataConfig(prompt_from_task=True),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader(
+            "/mnt/work/shidong/models/openpi/openpi-assets/checkpoints/pi05_base/params"
+        ),
+        lr_schedule=_optimizer.CosineDecaySchedule(
+            warmup_steps=1_000,
+            peak_lr=2.5e-5,
+            decay_steps=30_000,
+            decay_lr=2.5e-6,
+        ),
+        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
+        ema_decay=0.999,
+        num_train_steps=50_000,
+        batch_size=16,
+        num_workers=4,
+        fsdp_devices=1,
+        save_interval=10000,
+        keep_period=None,
+        seed=42,
+        policy_metadata={
+            "control_frequency_hz": 15,
+            "training_type": "full_finetune",
+            "state": "tcp_xyz_axis_angle_and_gripper_state[7]",
+            "action": "next_frame_absolute_tcp_pose_and_gripper_command[7]",
+        },
+    ),
     TrainConfig(
         name="pi05_lora_peg_in_hole_z_15hz",
         exp_name="peg_in_hole_z_15hz_pi05_lora_v1",
