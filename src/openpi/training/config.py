@@ -92,6 +92,9 @@ class DataConfig:
     # If true, will use the LeRobot dataset task to define the prompt.
     prompt_from_task: bool = False
 
+    # ForcebenchData: train only on complete physical-time action chunks.
+    require_complete_action_chunks: bool = False
+
     # Only used for RLDS data loader (ie currently only used for DROID).
     rlds_data_dir: str | None = None
     # Action space for DROID dataset.
@@ -731,6 +734,55 @@ _CONFIGS = [
             "control_frequency_hz": 15,
             "state": "tcp_xyz_axis_angle_and_gripper_state[7]",
             "action": "next_frame_absolute_tcp_pose_and_gripper_command[7]",
+        },
+    ),
+    TrainConfig(
+        name="pi05_lora_flip_sim_lhs50_v1_15hz_50k",
+        exp_name="flip_sim_lhs50_v1_15hz_pi05_lora_50k_v1",
+        checkpoint_base_dir="/mnt/work/shidong/results/openpi",
+        assets_base_dir="/home/shidong/code/openpi/assets",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_horizon=50,
+        ),
+        data=LeRobotFlexivPegDataConfig(
+            repo_id="shidong/flip_sim_lhs50_v1_15hz",
+            base_config=DataConfig(prompt_from_task=True, require_complete_action_chunks=True),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader(
+            "/mnt/work/shidong/models/openpi/openpi-assets/checkpoints/pi05_base/params"
+        ),
+        freeze_filter=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_horizon=50,
+        ).get_freeze_filter(),
+        lr_schedule=_optimizer.CosineDecaySchedule(
+            warmup_steps=1_000,
+            peak_lr=2.5e-5,
+            decay_steps=30_000,
+            decay_lr=2.5e-6,
+        ),
+        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
+        ema_decay=0.999,
+        num_train_steps=50_000,
+        batch_size=16,
+        num_workers=4,
+        fsdp_devices=1,
+        save_interval=10_000,
+        keep_period=None,
+        seed=42,
+        policy_metadata={
+            "control_frequency_hz": 15,
+            "training_type": "lora",
+            "dataset": "flip_sim_lhs50_v1",
+            "training_scenes": "scene_0001-scene_0050",
+            "source_raw_root": "/mnt/work/shidong/datasets/raw/flip_sim_lhs50_v1",
+            "state": "tcp_xyz_axis_angle_and_gripper_state[7]",
+            "action": "fixed_T_plus_1_over_15_absolute_tcp_pose_and_gripper_command[7]",
         },
     ),
     #

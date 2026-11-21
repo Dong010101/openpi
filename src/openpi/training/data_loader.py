@@ -165,6 +165,13 @@ def create_torch_dataset(
         **dataset_kwargs,
     )
 
+    if data_config.require_complete_action_chunks:
+        from forcebench_data.training import CompleteActionChunkDataset
+
+        dataset = CompleteActionChunkDataset(
+            dataset, dataset_meta.root, action_horizon, data_config.action_sequence_keys
+        )
+
     if data_config.prompt_from_task:
         dataset = TransformedDataset(dataset, [_transforms.PromptFromLeRobotTask(dataset_meta.tasks)])
 
