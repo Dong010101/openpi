@@ -736,6 +736,204 @@ _CONFIGS = [
             "action": "next_frame_absolute_tcp_pose_and_gripper_command[7]",
         },
     ),
+    # Simulation PEG: same LoRA recipe and TCP transforms as the real PEG task.
+    TrainConfig(
+        name="pi05_lora_peg_in_hole_sim_same_15hz",
+        exp_name="peg_in_hole_sim_same_15hz_pi05_lora_v1",
+        checkpoint_base_dir="/mnt/work/shidong/results/openpi",
+        assets_base_dir="/home/shidong/code/openpi/assets",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_horizon=50,
+        ),
+        data=LeRobotFlexivPegDataConfig(
+            repo_id="shidong/peg_in_hole_sim_same_15hz",
+            base_config=DataConfig(prompt_from_task=True),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader(
+            "/mnt/work/shidong/models/openpi/openpi-assets/checkpoints/pi05_base/params"
+        ),
+        freeze_filter=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_horizon=50,
+        ).get_freeze_filter(),
+        lr_schedule=_optimizer.CosineDecaySchedule(
+            warmup_steps=1_000,
+            peak_lr=2.5e-5,
+            decay_steps=30_000,
+            decay_lr=2.5e-6,
+        ),
+        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
+        ema_decay=None,
+        num_train_steps=50_000,
+        batch_size=16,
+        num_workers=4,
+        fsdp_devices=1,
+        save_interval=10_000,
+        keep_period=None,
+        seed=42,
+        policy_metadata={
+            "control_frequency_hz": 15,
+            "state": "tcp_xyz_axis_angle_and_gripper_state[7]",
+            "action": "next_frame_absolute_tcp_pose_and_gripper_command[7]",
+        },
+    ),
+    # 200-scene simulation PEG training set. The source conversion keeps
+    # scenes 0001-0200 for training and leaves 0201-0210 as a fixed holdout.
+    # This is an additive config; the existing real and sim_same configs are
+    # intentionally unchanged.
+    TrainConfig(
+        name="pi05_lora_peg_in_hole_sim_200_v1_15hz",
+        exp_name="peg_in_hole_sim_200_v1_15hz_pi05_lora_v1",
+        checkpoint_base_dir="/mnt/work/shidong/results/openpi",
+        assets_base_dir="/home/shidong/code/openpi/assets",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_horizon=50,
+        ),
+        data=LeRobotFlexivPegDataConfig(
+            repo_id="shidong/peg_in_hole_sim_200_v1_15hz",
+            base_config=DataConfig(prompt_from_task=True),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader(
+            "/mnt/work/shidong/models/openpi/openpi-assets/checkpoints/pi05_base/params"
+        ),
+        freeze_filter=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_horizon=50,
+        ).get_freeze_filter(),
+        lr_schedule=_optimizer.CosineDecaySchedule(
+            warmup_steps=1_000,
+            peak_lr=2.5e-5,
+            decay_steps=30_000,
+            decay_lr=2.5e-6,
+        ),
+        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
+        ema_decay=None,
+        num_train_steps=100_000,
+        batch_size=16,
+        num_workers=4,
+        fsdp_devices=1,
+        save_interval=10_000,
+        # CheckpointManagerOptions(max_to_keep=1) is selected when keep_period
+        # is None, so every save replaces the previous checkpoint.
+        keep_period=None,
+        seed=42,
+        policy_metadata={
+            "control_frequency_hz": 15,
+            "training_type": "lora",
+            "dataset": "peg_in_hole_sim_200_v1",
+            "training_scenes": "scene_0001-scene_0200",
+            "holdout_scenes": "scene_0201-scene_0210",
+            "state": "tcp_xyz_axis_angle_and_gripper_state[7]",
+            "action": "next_frame_absolute_tcp_pose_and_gripper_command[7]",
+        },
+    ),
+    # Full-parameter version of the 200-scene simulation PEG run. Keep this
+    # separate from the LoRA config so either recipe can be reproduced without
+    # changing an existing experiment directory.
+    TrainConfig(
+        name="pi05_full_peg_in_hole_sim_200_v1_15hz",
+        exp_name="peg_in_hole_sim_200_v1_15hz_pi05_full_v1",
+        checkpoint_base_dir="/mnt/work/shidong/results/openpi",
+        assets_base_dir="/home/shidong/code/openpi/assets",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            action_horizon=50,
+        ),
+        data=LeRobotFlexivPegDataConfig(
+            repo_id="shidong/peg_in_hole_sim_200_v1_15hz",
+            base_config=DataConfig(prompt_from_task=True),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader(
+            "/mnt/work/shidong/models/openpi/openpi-assets/checkpoints/pi05_base/params"
+        ),
+        lr_schedule=_optimizer.CosineDecaySchedule(
+            warmup_steps=1_000,
+            peak_lr=2.5e-5,
+            decay_steps=30_000,
+            decay_lr=2.5e-6,
+        ),
+        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
+        ema_decay=0.999,
+        num_train_steps=50_000,
+        batch_size=16,
+        num_workers=4,
+        fsdp_devices=1,
+        save_interval=10_000,
+        keep_period=None,
+        seed=42,
+        policy_metadata={
+            "control_frequency_hz": 15,
+            "training_type": "full_finetune",
+            "dataset": "peg_in_hole_sim_200_v1",
+            "training_scenes": "scene_0001-scene_0200",
+            "holdout_scenes": "scene_0201-scene_0210",
+            "state": "tcp_xyz_axis_angle_and_gripper_state[7]",
+            "action": "next_frame_absolute_tcp_pose_and_gripper_command[7]",
+        },
+    ),
+    # LoRA counterpart of the 50k full-parameter run above. Everything except
+    # the model variants and freeze filter matches the full recipe so the two
+    # runs can be compared directly.
+    TrainConfig(
+        name="pi05_lora_peg_in_hole_sim_200_v1_15hz_50k",
+        exp_name="peg_in_hole_sim_200_v1_15hz_pi05_lora_50k_v1",
+        checkpoint_base_dir="/mnt/work/shidong/results/openpi",
+        assets_base_dir="/home/shidong/code/openpi/assets",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_horizon=50,
+        ),
+        data=LeRobotFlexivPegDataConfig(
+            repo_id="shidong/peg_in_hole_sim_200_v1_15hz",
+            base_config=DataConfig(prompt_from_task=True),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader(
+            "/mnt/work/shidong/models/openpi/openpi-assets/checkpoints/pi05_base/params"
+        ),
+        freeze_filter=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_horizon=50,
+        ).get_freeze_filter(),
+        lr_schedule=_optimizer.CosineDecaySchedule(
+            warmup_steps=1_000,
+            peak_lr=2.5e-5,
+            decay_steps=30_000,
+            decay_lr=2.5e-6,
+        ),
+        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
+        ema_decay=0.999,
+        num_train_steps=50_000,
+        batch_size=16,
+        num_workers=4,
+        fsdp_devices=1,
+        save_interval=10_000,
+        keep_period=None,
+        seed=42,
+        policy_metadata={
+            "control_frequency_hz": 15,
+            "training_type": "lora",
+            "dataset": "peg_in_hole_sim_200_v1",
+            "training_scenes": "scene_0001-scene_0200",
+            "holdout_scenes": "scene_0201-scene_0210",
+            "state": "tcp_xyz_axis_angle_and_gripper_state[7]",
+            "action": "next_frame_absolute_tcp_pose_and_gripper_command[7]",
+        },
+    ),
+    # Same TCP/gripper 50k LoRA recipe, using the new 50-scene flip simulation data.
     TrainConfig(
         name="pi05_lora_flip_sim_lhs50_v1_15hz_50k",
         exp_name="flip_sim_lhs50_v1_15hz_pi05_lora_50k_v1",
@@ -783,6 +981,59 @@ _CONFIGS = [
             "source_raw_root": "/mnt/work/shidong/datasets/raw/flip_sim_lhs50_v1",
             "state": "tcp_xyz_axis_angle_and_gripper_state[7]",
             "action": "fixed_T_plus_1_over_15_absolute_tcp_pose_and_gripper_command[7]",
+        },
+    ),
+    # Legacy remove-begin -> fill_data -> next-camera-frame TCP labels.
+    # Keep the model and optimization recipe equal to the ForcebenchData run.
+    TrainConfig(
+        name="pi05_lora_flip_sim_lhs50_v1_legacy_15hz_50k",
+        exp_name="flip_sim_lhs50_v1_legacy_15hz_pi05_lora_50k_v1",
+        checkpoint_base_dir="/mnt/work/shidong/results/openpi",
+        assets_base_dir="/home/shidong/code/openpi/assets",
+        model=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_horizon=50,
+        ),
+        data=LeRobotFlexivPegDataConfig(
+            repo_id="shidong/flip_sim_lhs50_v1_legacy_15hz",
+            base_config=DataConfig(prompt_from_task=True, require_complete_action_chunks=False),
+        ),
+        weight_loader=weight_loaders.CheckpointWeightLoader(
+            "/mnt/work/shidong/models/openpi/openpi-assets/checkpoints/pi05_base/params"
+        ),
+        freeze_filter=pi0_config.Pi0Config(
+            pi05=True,
+            paligemma_variant="gemma_2b_lora",
+            action_expert_variant="gemma_300m_lora",
+            action_horizon=50,
+        ).get_freeze_filter(),
+        lr_schedule=_optimizer.CosineDecaySchedule(
+            warmup_steps=1_000,
+            peak_lr=2.5e-5,
+            decay_steps=30_000,
+            decay_lr=2.5e-6,
+        ),
+        optimizer=_optimizer.AdamW(clip_gradient_norm=1.0),
+        ema_decay=0.999,
+        num_train_steps=50_000,
+        batch_size=16,
+        num_workers=4,
+        fsdp_devices=1,
+        save_interval=10_000,
+        keep_period=None,
+        seed=42,
+        policy_metadata={
+            "control_frequency_hz": 15,
+            "training_type": "lora",
+            "dataset": "flip_sim_lhs50_v1",
+            "training_scenes": "scene_0001-scene_0050",
+            "source_raw_root": "/mnt/work/shidong/datasets/raw/flip_sim_lhs50_v1",
+            "preprocessing": "reuse_upstream_remove_begin_then_legacy_fill_data",
+            "state": "tcp_xyz_axis_angle_and_gripper_state[7]",
+            "action": "next_camera_frame_absolute_tcp_pose_and_gripper_command[7]",
+            "action_chunk_padding": "repeat_final_action_within_episode",
         },
     ),
     #
