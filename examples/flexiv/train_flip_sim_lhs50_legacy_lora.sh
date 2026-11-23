@@ -3,8 +3,8 @@ set -euo pipefail
 source "$(dirname "${BASH_SOURCE[0]}")/peg_in_hole_z_env.sh"
 cd "${PEG_REPO_ROOT}"
 
-CONFIG=pi05_lora_flip_sim_lhs50_v1_legacy_15hz_50k
-REPO_ID=shidong/flip_sim_lhs50_v1_legacy_15hz
+CONFIG=${FLIP_CONFIG:-pi05_lora_flip_sim_lhs50_v1_legacy_15hz_50k}
+REPO_ID=${FLIP_REPO_ID:-shidong/flip_sim_lhs50_v1_legacy_15hz}
 # Use the work disk for Python/W&B temporary files; the host /tmp can be full.
 export TMPDIR="${FLIP_TRAIN_TMPDIR:-/mnt/work/shidong/results/tmp/flip_sim_lhs50_legacy}"
 export HF_HOME="${HF_HOME:-/mnt/work/shidong/cache/huggingface}"

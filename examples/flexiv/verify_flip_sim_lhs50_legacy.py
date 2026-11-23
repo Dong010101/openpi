@@ -25,8 +25,9 @@ def file_hash(path):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--processed", type=Path, required=True)
+    parser.add_argument("--config-name", default="pi05_lora_flip_sim_lhs50_v1_legacy_15hz_50k")
     args = parser.parse_args()
-    config = config_lib.get_config("pi05_lora_flip_sim_lhs50_v1_legacy_15hz_50k")
+    config = config_lib.get_config(args.config_name)
     reference = config_lib.get_config("pi05_lora_flip_sim_lhs50_v1_15hz_50k")
     for key in (
         "model", "weight_loader", "lr_schedule", "optimizer", "ema_decay",
