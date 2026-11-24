@@ -26,6 +26,7 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--processed", type=Path, required=True)
     parser.add_argument("--config-name", default="pi05_lora_flip_sim_lhs50_v1_legacy_15hz_50k")
+    parser.add_argument("--expected-scenes", type=int, default=50)
     args = parser.parse_args()
     config = config_lib.get_config(args.config_name)
     reference = config_lib.get_config("pi05_lora_flip_sim_lhs50_v1_15hz_50k")
@@ -43,10 +44,12 @@ def main():
     info = json.loads((root / "meta/info.json").read_text())
     source_ids = json.loads((root / "meta/source_scene_ids.json").read_text())
     episodes = [json.loads(line) for line in (root / "meta/episodes.jsonl").read_text().splitlines()]
-    assert source_ids == list(range(1, 51)) and len(episodes) == info["total_episodes"] == 50
+    assert args.expected_scenes > 0
+    assert source_ids == list(range(1, args.expected_scenes + 1))
+    assert len(episodes) == info["total_episodes"] == args.expected_scenes
     assert info["fps"] == 15
     update = json.loads((args.processed / "update_validation.json").read_text())
-    assert update["status"] == "pass" and update["scene_count"] == 50
+    assert update["status"] == "pass" and update["scene_count"] == args.expected_scenes
     dataset = data_loader.create_torch_dataset(data, config.model.action_horizon, config.model)
     model_dataset = data_loader.transform_dataset(dataset, data)
     assert len(dataset) == info["total_frames"]
@@ -126,7 +129,7 @@ def main():
         "norm_stats_sha256": file_hash(normalization_path.with_name("norm_stats.json")),
         "checks": [
             "all exported numeric rows equal legacy nearest-H5 and next-camera-frame labels",
-            "all 50 scenes retained as separate episodes",
+            f"all {args.expected_scenes} scenes retained as separate episodes",
             "native first/middle/final chunks and terminal padding",
             "RGB pixels match legacy camera selection and PIL resizing",
             "normalized/tokenized/padded model inputs are finite",
