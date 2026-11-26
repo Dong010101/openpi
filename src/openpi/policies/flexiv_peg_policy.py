@@ -19,10 +19,19 @@ def _image(value):
 
 @dataclasses.dataclass(frozen=True)
 class FlexivPegInputs(transforms.DataTransformFn):
+    gripper_closed_deadband_m: float = 0.0
+
     def __call__(self, data: dict) -> dict:
         global_image = _image(data["observation/global"])
+        state = np.asarray(data["observation/state"], dtype=np.float32).copy()
+        if self.gripper_closed_deadband_m > 0.0 and state.shape[-1] >= 7:
+            state[..., 6] = np.where(
+                np.abs(state[..., 6]) < self.gripper_closed_deadband_m,
+                0.0,
+                state[..., 6],
+            )
         result = {
-            "state": data["observation/state"],
+            "state": state,
             "image": {
                 "base_0_rgb": global_image,
                 "left_wrist_0_rgb": _image(data["observation/left_wrist"]),
